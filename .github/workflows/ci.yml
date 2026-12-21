@@ -1,0 +1,55 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm --prefix server ci
+      - run: npm --prefix server run typecheck
+      - run: npm --prefix server test
+      - name: State backup handoff (simulated Render redeploy)
+        run: sh server/scripts/test-handoff.sh
+      - run: npm --prefix web ci
+      - run: npm --prefix web run build
+  docker:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]   # amd64 and arm64 (e.g. Ampere VPS)
+    runs-on: ${{ matrix.os }}
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t memecoin-bot:ci .
+      - name: Smoke test container
+        run: |
+          docker run -d --name mb --memory=512m -e NODE_OPTIONS=--max-old-space-size=360 -e DISABLE_NETWORK=1 -p 8080:8080 memecoin-bot:ci
+          ok=0; for i in $(seq 1 30); do curl -fs localhost:8080/api/health && ok=1 && break; sleep 2; done
+          [ "$ok" = 1 ] || { docker logs mb; exit 1; }
+          curl -fs localhost:8080/ >/dev/null   # dashboard served publicly when Tailscale is not configured
+      - name: Tailscale binaries present and tailnet-only mode
+        run: |
+          docker run --rm --entrypoint tailscale memecoin-bot:ci version
+          docker run -d --name mb2 -e DISABLE_NETWORK=1 -e TAILNET_ONLY=1 -p 8090:8080 memecoin-bot:ci
+          ok=0; for i in $(seq 1 30); do curl -fs localhost:8090/api/health && ok=1 && break; sleep 2; done
+          [ "$ok" = 1 ] || { docker logs mb2; exit 1; }
+          code=$(curl -s -o /dev/null -w '%{http_code}' localhost:8090/api/status); echo "public /api/status -> $code"; [ "$code" = 404 ]
+      - name: Entrypoint, CLI flags and graceful stop
+        run: |
+          sh -n deploy/entrypoint.sh
+          # flags used by entrypoint.sh must exist in the bundled tailscale version
+          docker run --rm --entrypoint tailscale memecoin-bot:ci serve --help 2>&1 | grep -q -- '-yes'
+          docker run --rm --entrypoint tailscale memecoin-bot:ci cert --help 2>&1 | grep -q -- '-cert-file'
+          docker run --rm --entrypoint tailscaled memecoin-bot:ci --help 2>&1 | grep -q -- '-outbound-http-proxy-listen'
+          docker run --rm --entrypoint node memecoin-bot:ci scripts/tsdiag.mjs tls-check example.invalid 1 | grep -q 'BŁĄD'
+          # system CA store (used by tailscaled/Go) must trust Let's Encrypt ACME
+          docker run --rm --entrypoint sh memecoin-bot:ci -c 'test -s "$SSL_CERT_FILE"'
+          docker run --rm --entrypoint node memecoin-bot:ci scripts/tsdiag.mjs ca-check | tee /dev/stderr | grep -q '^OK'
+          docker stop -t 20 mb
+          docker logs mb 2>&1 | grep -q 'shutting down'

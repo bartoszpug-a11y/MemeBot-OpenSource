@@ -1,0 +1,23 @@
+# Alternative: systemd. Copy to /etc/systemd/system/, adjust paths and user, then:
+#   sudo systemctl daemon-reload && sudo systemctl enable --now memecoin-bot
+[Unit]
+Description=MemeBot-OpenSource (paper trading only)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=memebot
+WorkingDirectory=/opt/memecoin-bot/server
+EnvironmentFile=/opt/memecoin-bot/.env
+Environment=NODE_ENV=production
+Environment=DATA_DIR=/opt/memecoin-bot/data
+ExecStart=/usr/bin/node /opt/memecoin-bot/server/node_modules/tsx/dist/cli.mjs src/index.ts
+Restart=always
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=20
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

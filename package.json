@@ -1,0 +1,18 @@
+{
+  "name": "memebot-opensource",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Open-source memecoin paper-trading bot with a real-time dashboard (simulation only, no real funds)",
+  "scripts": {
+    "install:all": "npm --prefix server ci && npm --prefix web ci",
+    "build": "npm --prefix web run build",
+    "start": "npm --prefix server start",
+    "dev": "npm --prefix server run dev",
+    "test": "npm --prefix server test",
+    "typecheck": "npm --prefix server run typecheck"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "license": "MIT"
+}

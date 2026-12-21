@@ -1,0 +1,23 @@
+services:
+  memebot:
+    build: .
+    image: memebot-opensource:latest
+    container_name: memebot
+    restart: unless-stopped        # restarts after a crash and after a host reboot
+    env_file: .env
+    # Optional: set TS_AUTHKEY in .env and the container joins your Tailscale network and serves the
+    # dashboard privately at https://memebot.<your-tailnet>.ts.net (no open ports).
+    environment:
+      - DATA_DIR=/app/data
+      - HOST=0.0.0.0              # inside the container; the port below is published on localhost only
+    volumes:
+      - ./data:/app/data            # SQLite database: portfolio, positions, history, settings
+    ports:
+      # Localhost only by default (safe). For remote access use an SSH tunnel, Tailscale or a reverse
+      # proxy with HTTPS, and ALWAYS set DASHBOARD_PASSWORD in .env.
+      - "127.0.0.1:8080:8080"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
